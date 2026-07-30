@@ -7,7 +7,7 @@
 <style>
   body { font-family: 'Segoe UI', Arial, sans-serif; text-align: center; background: #0a0a0a; color: white; overflow: hidden; }
   canvas { background: #000; margin-top: 10px; border: 3px solid #333; box-shadow: 0 0 20px rgba(255, 255, 255, 0.1); transition: background 0.8s; }
-  button { margin-top: 15px; padding: 10px 20px; font-size: 16px; cursor: pointer; background: #222; color: white; border: 1px solid #555; transition: 0.3s; }
+button { margin-top: 15px; padding: 10px 20px; font-size: 16px; cursor: pointer; background: #222; color: white; border: 1px solid #555; transition: 0.3s; touch-action: manipulation; }
   button:hover { background: #444; box-shadow: 0 0 10px white; }
   .info { font-size: 20px; margin: 5px; font-weight: bold; }
   #timerContainer { height: 40px; margin-top: 5px; display: flex; justify-content: center; gap: 20px; align-items: center; }
@@ -33,9 +33,9 @@
 </div>
 
 <canvas id="game" width="400" height="400"></canvas><br>
-<button id="actionBtn" onclick="handleBtnClick()">🚀 PRADĖTI (Enter)</button>
+<button id="actionBtn">🚀 PRADĖTI (Enter)</button>
 <br>
-<button class="reset-btn" onclick="clearProgress()">🗑️ Ištrinti progresą</button>
+<button id="resetBtn" class="reset-btn">🗑️ Ištrinti progresą</button>
 <div id="lastResetDisplay"></div>
 
 <script>
@@ -446,6 +446,30 @@ canvas.addEventListener("touchend", e => {
 }, { passive: false });
 
 document.addEventListener("keydown", e => {
+  if (e.key === "Enter") { handleBtnClick(); return; }
+  if (changingDirection || !gameStarted || gameFinished) return;
+  const goingUp2 = direction.y === -gridSize;
+  const goingDown2 = direction.y === gridSize;
+  const goingRight2 = direction.x === gridSize;
+  const goingLeft2 = direction.x === -gridSize;
+  switch (e.key) {
+    case "ArrowUp": if (!goingDown2) { direction = { x: 0, y: -gridSize }; changingDirection = true; } break;
+    case "ArrowDown": if (!goingUp2) { direction = { x: 0, y: gridSize }; changingDirection = true; } break;
+    case "ArrowLeft": if (!goingRight2) { direction = { x: -gridSize, y: 0 }; changingDirection = true; } break;
+    case "ArrowRight": if (!goingLeft2) { direction = { x: gridSize, y: 0 }; changingDirection = true; } break;
+  }
+});
+
+function bindTapAndClick(el, fn) {
+  el.addEventListener("click", fn);
+  el.addEventListener("touchend", e => {
+    e.preventDefault();
+    fn();
+  }, { passive: false });
+}
+
+bindTapAndClick(document.getElementById("actionBtn"), handleBtnClick);
+bindTapAndClick(document.getElementById("resetBtn"), clearProgress);
 </script>
 </body>
 </html>
