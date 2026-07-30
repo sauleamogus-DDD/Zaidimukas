@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="lt">
 <head>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
 <meta charset="UTF-8">
 <title>Neoninė Gyvatė</title>
 <style>
@@ -407,6 +408,44 @@ document.addEventListener("keydown", e => {
 
 updateResetLabel();
 resetGame();
+
+let touchStartX = 0;
+let touchStartY = 0;
+
+canvas.addEventListener("touchstart", e => {
+  e.preventDefault();
+  touchStartX = e.touches[0].clientX;
+  touchStartY = e.touches[0].clientY;
+}, { passive: false });
+
+canvas.addEventListener("touchend", e => {
+  e.preventDefault();
+  if (!gameStarted && !gameOver && !levelComplete && !gameFinished) {
+    handleBtnClick();
+    return;
+  }
+  if (changingDirection || !gameStarted || gameFinished) return;
+
+  const touchEndX = e.changedTouches[0].clientX;
+  const touchEndY = e.changedTouches[0].clientY;
+  const dx = touchEndX - touchStartX;
+  const dy = touchEndY - touchStartY;
+
+  const goingUp = direction.y === -gridSize;
+  const goingDown = direction.y === gridSize;
+  const goingRight = direction.x === gridSize;
+  const goingLeft = direction.x === -gridSize;
+
+  if (Math.abs(dx) > Math.abs(dy)) {
+    if (dx > 30 && !goingLeft) { direction = { x: gridSize, y: 0 }; changingDirection = true; }
+    else if (dx < -30 && !goingRight) { direction = { x: -gridSize, y: 0 }; changingDirection = true; }
+  } else {
+    if (dy > 30 && !goingUp) { direction = { x: 0, y: gridSize }; changingDirection = true; }
+    else if (dy < -30 && !goingDown) { direction = { x: 0, y: -gridSize }; changingDirection = true; }
+  }
+}, { passive: false });
+
+document.addEventListener("keydown", e => {
 </script>
 </body>
 </html>
