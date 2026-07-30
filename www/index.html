@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="lt">
+<head>
+<meta charset="UTF-8">
+<title>Neoninė Gyvatė</title>
+<style>
+  body { font-family: 'Segoe UI', Arial, sans-serif; text-align: center; background: #0a0a0a; color: white; overflow: hidden; }
+  canvas { background: #000; margin-top: 10px; border: 3px solid #333; box-shadow: 0 0 20px rgba(255, 255, 255, 0.1); transition: background 0.8s; }
+  button { margin-top: 15px; padding: 10px 20px; font-size: 16px; cursor: pointer; background: #222; color: white; border: 1px solid #555; transition: 0.3s; }
+  button:hover { background: #444; box-shadow: 0 0 10px white; }
+  .info { font-size: 20px; margin: 5px; font-weight: bold; }
+  #timerContainer { height: 40px; margin-top: 5px; display: flex; justify-content: center; gap: 20px; align-items: center; }
+  #timer { font-size: 30px; color: #FFD700; font-weight: bold; }
+  #greenEffectTimer { font-size: 30px; color: #00ff00; font-weight: bold; }
+  #levelDisplay { font-size: 24px; color: #00ffcc; margin-bottom: 5px; }
+  #attemptsDisplay { font-size: 18px; color: #ffaa00; margin-bottom: 5px; }
+  .reset-btn { background: #300; font-size: 12px; margin-top: 20px; border-color: #500; }
+  .reset-btn:hover { background: #600; border-color: #f00; }
+  #lastResetDisplay { font-size: 12px; color: #888; margin-top: 8px; }
+</style>
+</head>
+<body>
+
+<h1>🐍 Neoninė Gyvatė</h1>
+<div id="levelDisplay">Lygis: 1</div>
+<div id="attemptsDisplay">Bandymas: 1</div>
+<p class="info" id="score">Rezultatas: 1</p>
+<p class="info" id="highScore" style="color: gold;">Geriausias rezultatas šiame lygyje: 0</p>
+<div id="timerContainer">
+  <div id="timer"></div>
+  <div id="greenEffectTimer"></div>
+</div>
+
+<canvas id="game" width="400" height="400"></canvas><br>
+<button id="actionBtn" onclick="handleBtnClick()">🚀 PRADĖTI (Enter)</button>
+<br>
+<button class="reset-btn" onclick="clearProgress()">🗑️ Ištrinti progresą</button>
+<div id="lastResetDisplay"></div>
+
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+const gridSize = 20;
+
+let snake, direction, food, goldenFood, greenFood, gameOver, obstacles, ghostObstacles, particles;
+let foodPulse = 0; 
+let goldenTimer = 0;
+let greenPowerTimer = 0; 
+let ghostMode = false;  
+let changingDirection = false;
+let gameStarted = false;
+let levelComplete = false;
+let gameFinished = false;
+let pendingActivation = false;
+let attempts = 1;
+
+let currentLevel = parseInt(localStorage.getItem("snakeLevel")) || 1;
+let highScore = localStorage.getItem("snakeHighScore_L" + currentLevel) || 0;
+let gameInterval;
+let gameSpeed = 100;
+
+document.getElementById("highScore").textContent = "Geriausias rezultatas šiame lygyje: " + highScore;
+
+const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+function playSound(freq, type, duration) {
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = type;
+  osc.frequency.value = freq;
+  gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + duration);
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+  osc.start();
+  osc.stop(audioCtx.currentTime + duration);
+}
+
+function playWinSound() {
+  const notes = [523.25, 659.25, 783.99, 1046.50];
+  notes.forEach((n, i) => {
+    setTimeout(() => playSound(n, 'square', 0.4), i * 150);
+  });
+}
+
+function createParticles(x, y, color = "red") {
+  for (let i = 0; i < 12; i++) {
+    particles.push({
+      x: x + gridSize / 2,
+      y: y + gridSize / 2,
+      vx: (Math.random() - 0.5) * 6,
+      vy: (Math.random() - 0.5) * 6,
+      life: 1.0,
+      color: color
+    });
+  }
+}
+
+function spawnGhost() {
+  let isOverlapping;
+  let newGhost = [];
+  
+  do {
+    isOverlapping = false;
+    newGhost = [];
+    
+    if (currentLevel === 4) {
+      let startX = Math.floor(Math.random() * (canvas.width / gridSize)) * gridSize;
+      let startY = Math.floor(Math.random() * (canvas.height / gridSize - 5)) * gridSize;
+      for (let i = 0; i < 5; i++) newGhost.push({ x: startX, y: startY + i * gridSize });
+    } else {
+      let startX = Math.floor(Math.random() * (canvas.width / gridSize - 5)) * gridSize;
+      let startY = Math.floor(Math.random() * (canvas.height / gridSize)) * gridSize;
+      for (let i = 0; i < 5; i++) newGhost.push({ x: startX + i * gridSize, y: startY });
+    }
+
+    for (let g of newGhost) {
+      for (let part of snake) if (g.x === part.x && g.y === part.y) isOverlapping = true;
+      for (let obs of obstacles) if (g.x === obs.x && g.y === obs.y) isOverlapping = true;
+      if (g.x < 0 || g.x >= canvas.width || g.y < 0 || g.y >= canvas.height) isOverlapping = true;
+    }
+  } while (isOverlapping);
+  
+  ghostObstacles = newGhost;
+}
+
+function activateGhost() {
+  let isSnakeInWay = false;
+  for (let gobs of ghostObstacles) {
+      for (let part of snake) {
+          if (gobs.x === part.x && gobs.y === part.y) { isSnakeInWay = true; break; }
+      }
+  }
+  if (isSnakeInWay) { pendingActivation = true; return; }
+  obstacles = obstacles.concat(ghostObstacles);
+  ghostObstacles = [];
+  pendingActivation = false;
+  spawnGhost();
+}
+
+function spawnLevelObstacles() {
+  obstacles = [];
+  ghostObstacles = [];
+  pendingActivation = false;
+
+  if (currentLevel === 2 || currentLevel === 3) {
+    for (let i = 5; i < 15; i++) {
+      obstacles.push({ x: i * gridSize, y: 10 * gridSize });
+    }
+  } 
+  else if (currentLevel === 4) {
+    for (let i = 5; i < 15; i++) {
+      obstacles.push({ x: 10 * gridSize, y: i * gridSize }); 
+    }
+  }
+  spawnGhost();
+}
+
+function updateResetLabel() {
+  const lastReset = localStorage.getItem("snakeLastReset");
+  if (lastReset) {
+    document.getElementById("lastResetDisplay").textContent = "Paskutinį kartą ištrinta: " + lastReset;
+  }
+}
+
+function clearProgress() {
+  if (confirm("Ar tikrai nori ištrinti visą progresą ir rekordus?")) {
+    for(let i=1; i<=4; i++) localStorage.removeItem("snakeHighScore_L" + i);
+    localStorage.removeItem("snakeLevel");
+    
+    const now = new Date();
+    const timeString = now.getFullYear() + "-" + 
+                       (now.getMonth() + 1).toString().padStart(2, '0') + "-" + 
+                       now.getDate().toString().padStart(2, '0') + " " + 
+                       now.getHours().toString().padStart(2, '0') + ":" + 
+                       now.getMinutes().toString().padStart(2, '0') + ":" +
+                       now.getSeconds().toString().padStart(2, '0');
+    
+    localStorage.setItem("snakeLastReset", timeString);
+    updateResetLabel();
+
+    currentLevel = 1; highScore = 0; attempts = 1;
+    document.getElementById("attemptsDisplay").textContent = "Bandymas: 1";
+    document.getElementById("highScore").textContent = "Geriausias rezultatas šiame lygyje: 0";
+    resetGame();
+  }
+}
+
+function updateLevelUI() {
+  document.getElementById("levelDisplay").textContent = "Lygis: " + currentLevel;
+  highScore = localStorage.getItem("snakeHighScore_L" + currentLevel) || 0;
+  document.getElementById("highScore").textContent = "Geriausias rezultatas šiame lygyje: " + highScore;
+  
+  if (currentLevel === 1) canvas.style.background = "#000";
+  else if (currentLevel === 2) canvas.style.background = "#1a0033"; 
+  else if (currentLevel === 3) canvas.style.background = "#2a0000"; 
+  else if (currentLevel === 4) canvas.style.background = "#001a1a";
+}
+
+function resetGame() {
+  clearInterval(gameInterval);
+  if (gameOver) attempts++;
+  else if (levelComplete) attempts = 1;
+  document.getElementById("attemptsDisplay").textContent = "Bandymas: " + attempts;
+
+  snake = (currentLevel === 4) ? [{ x: 100, y: 200 }] : [{ x: 200, y: 300 }]; 
+  direction = { x: 0, y: 0 };
+  spawnLevelObstacles();
+  
+  particles = [];
+  goldenFood = null; greenFood = null;
+  goldenTimer = 0; greenPowerTimer = 0;
+  ghostMode = false; gameOver = false; gameStarted = false;
+  levelComplete = false; gameFinished = false; changingDirection = false;
+  
+  gameSpeed = (currentLevel === 3) ? 60 : 100;
+  
+  food = randomFood();
+  document.getElementById("score").textContent = "Rezultatas: 1";
+  document.getElementById("timer").textContent = "";
+  document.getElementById("greenEffectTimer").textContent = "";
+  document.getElementById("actionBtn").style.display = "inline-block";
+  document.getElementById("actionBtn").textContent = "🚀 PRADĖTI (Enter)";
+  
+  updateLevelUI();
+  gameInterval = setInterval(() => { update(); draw(); }, gameSpeed);
+}
+
+function nextLevel() {
+  currentLevel++;
+  localStorage.setItem("snakeLevel", currentLevel);
+  resetGame();
+}
+
+function randomFood() {
+  let newFood, isOverlapping;
+  do {
+    isOverlapping = false;
+    newFood = {
+      x: Math.floor(Math.random() * (canvas.width / gridSize)) * gridSize,
+      y: Math.floor(Math.random() * (canvas.height / gridSize)) * gridSize
+    };
+    for (let obs of obstacles) if (newFood.x === obs.x && newFood.y === obs.y) isOverlapping = true;
+    for (let gobs of ghostObstacles) if (newFood.x === gobs.x && newFood.y === gobs.y) isOverlapping = true;
+    for (let part of snake) if (newFood.x === part.x && newFood.y === part.y) isOverlapping = true;
+  } while (isOverlapping);
+  return newFood;
+}
+
+function update() {
+  if (gameOver || levelComplete || !gameStarted || gameFinished) return;
+  changingDirection = false;
+  if (pendingActivation) activateGhost();
+
+  particles.forEach((p, i) => {
+    p.x += p.vx; p.y += p.vy; p.life -= 0.02;
+    if (p.life <= 0) particles.splice(i, 1);
+  });
+
+  if (goldenFood) {
+    goldenTimer--;
+    if (goldenTimer <= 0) { goldenFood = null; document.getElementById("timer").textContent = ""; }
+    else document.getElementById("timer").textContent = Math.ceil(goldenTimer / 10);
+  }
+
+  if (greenPowerTimer > 0) {
+    greenPowerTimer--;
+    document.getElementById("greenEffectTimer").textContent = Math.ceil(greenPowerTimer / 10);
+    ghostMode = true;
+    if (greenPowerTimer <= 0) document.getElementById("greenEffectTimer").textContent = "";
+  }
+
+  if (greenPowerTimer <= 0 && ghostMode) {
+    let snakeInWall = false;
+    for (let part of snake) {
+      for (let obs of obstacles) {
+        if (part.x === obs.x && part.y === obs.y) { snakeInWall = true; break; }
+      }
+      if (snakeInWall) break;
+    }
+    if (!snakeInWall) ghostMode = false;
+  }
+
+  const head = { x: snake[0].x + direction.x, y: snake[0].y + direction.y };
+  if (direction.x === 0 && direction.y === 0) return;
+
+  if (head.x < 0 || head.y < 0 || head.x >= canvas.width || head.y >= canvas.height) { gameOver = true; return; }
+  for (let part of snake) if (head.x === part.x && head.y === part.y) { gameOver = true; return; }
+  
+  if (!ghostMode) {
+    for (let obs of obstacles) if (head.x === obs.x && head.y === obs.y) { gameOver = true; return; }
+  }
+
+  snake.unshift(head);
+
+  if (head.x === food.x && head.y === food.y) {
+    createParticles(food.x, food.y, "red");
+    playSound(400, 'sine', 0.1);
+    processScore();
+    food = randomFood();
+  } else if (goldenFood && head.x === goldenFood.x && head.y === goldenFood.y) {
+    createParticles(goldenFood.x, goldenFood.y, "gold");
+    playSound(800, 'sine', 0.2);
+    goldenFood = null; goldenTimer = 0; document.getElementById("timer").textContent = "";
+    for(let i = 0; i < 4; i++) snake.push({...snake[snake.length-1]});
+    processScore();
+  } else if (greenFood && head.x === greenFood.x && head.y === greenFood.y) {
+    createParticles(greenFood.x, greenFood.y, "#00ff00");
+    playSound(600, 'square', 0.2);
+    greenFood = null;
+    greenPowerTimer = 50; 
+    processScore();
+  } else snake.pop();
+}
+
+function processScore() {
+  let score = snake.length;
+  document.getElementById("score").textContent = "Rezultatas: " + score;
+  if (score > highScore) {
+    highScore = score;
+    localStorage.setItem("snakeHighScore_L" + currentLevel, highScore);
+    document.getElementById("highScore").textContent = "Geriausias rezultatas šiame lygyje: " + highScore;
+  }
+  
+  if (score >= 50) {
+    if (currentLevel === 4) { 
+        gameFinished = true; playWinSound(); document.getElementById("actionBtn").style.display = "none"; 
+    } else { 
+        levelComplete = true; playWinSound(); document.getElementById("actionBtn").textContent = "KITAS LYGIS"; 
+    }
+  } else {
+    if (score % 5 === 0) {
+      activateGhost();
+      goldenFood = randomFood();
+      goldenTimer = 100;
+    }
+    if (score % 10 === 0 && (currentLevel === 1 || currentLevel === 2 || currentLevel === 4)) {
+      greenFood = randomFood();
+    }
+  }
+}
+
+function draw() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  particles.forEach(p => {
+    ctx.fillStyle = p.color === "gold" ? `rgba(255, 215, 0, ${p.life})` : p.color === "#00ff00" ? `rgba(0, 255, 0, ${p.life})` : `rgba(255, 0, 0, ${p.life})`;
+    ctx.fillRect(p.x, p.y, 4, 4);
+  });
+
+  ctx.fillStyle = "rgba(128, 128, 128, 0.4)";
+  for (let gobs of ghostObstacles) ctx.fillRect(gobs.x, gobs.y, gridSize, gridSize);
+
+  for (let obs of obstacles) {
+    ctx.fillStyle = ghostMode ? "#555" : "#ff4444";
+    ctx.shadowBlur = ghostMode ? 0 : 10; ctx.shadowColor = "red";
+    ctx.fillRect(obs.x, obs.y, gridSize, gridSize);
+  }
+
+  foodPulse += 0.15;
+  let s = Math.sin(foodPulse) * 3;
+  ctx.fillStyle = "red"; ctx.shadowBlur = 15; ctx.shadowColor = "red";
+  ctx.fillRect(food.x - s/2, food.y - s/2, gridSize + s, gridSize + s);
+
+  if (goldenFood) {
+    ctx.fillStyle = "#FFD700"; ctx.shadowBlur = 25; ctx.shadowColor = "#FFD700";
+    ctx.fillRect(goldenFood.x - s, goldenFood.y - s, gridSize + s*2, gridSize + s*2);
+  }
+  if (greenFood) {
+    ctx.fillStyle = "#00ff00"; ctx.shadowBlur = 20; ctx.shadowColor = "#00ff00";
+    ctx.fillRect(greenFood.x - s, greenFood.y - s, gridSize + s, gridSize + s);
+  }
+
+  snake.forEach((part, i) => {
+    let ratio = i / snake.length;
+    ctx.fillStyle = ghostMode ? `rgb(0, 255, ${150 + (105 * ratio)})` : `rgb(0, ${100 + (155 * ratio)}, 255)`;
+    ctx.shadowBlur = i === 0 ? 20 : 5; ctx.shadowColor = ghostMode ? "#00ff88" : "#0077ff";
+    ctx.fillRect(part.x, part.y, gridSize - 1, gridSize - 1);
+  });
+
+  ctx.shadowBlur = 0; ctx.fillStyle = "white"; ctx.textAlign = "center";
+  if (!gameStarted && !gameOver && !levelComplete && !gameFinished) {
+    ctx.font = "20px Arial"; ctx.fillText("SPAUSK ENTER ARBA MYGTUKĄ", 200, 180); ctx.fillText("KAD PRADĖTUM JUDĖTI", 200, 210);
+  }
+  if (levelComplete) { ctx.fillStyle = "#00ffcc"; ctx.font = "bold 35px Arial"; ctx.fillText("LYGIS ĮVEIKTAS!", 200, 200); }
+  if (gameFinished) { ctx.fillStyle = "#FFD700"; ctx.font = "bold 35px Arial"; ctx.fillText("PERĖJAI ŽAIDIMĄ!", 200, 200); }
+  if (gameOver) { ctx.fillStyle = "white"; ctx.font = "bold 35px Arial"; ctx.fillText("GAME OVER", 200, 200); }
+}
+
+function handleBtnClick() {
+  if (levelComplete) nextLevel();
+  else if (gameOver || !gameStarted) {
+    if (!gameStarted && !gameOver) { gameStarted = true; direction = { x: gridSize, y: 0 }; }
+    else resetGame();
+  }
+}
+
+document.addEventListener("keydown", e => {
+  if (e.key === "Enter") { handleBtnClick(); return; }
+  if (changingDirection || !gameStarted || gameFinished) return;
+  const goingUp = direction.y === -gridSize; const goingDown = direction.y === gridSize;
+  const goingRight = direction.x === gridSize; const goingLeft = direction.x === -gridSize;
+  switch (e.key) {
+    case "ArrowUp": if (!goingDown) { direction = { x: 0, y: -gridSize }; changingDirection = true; } break;
+    case "ArrowDown": if (!goingUp) { direction = { x: 0, y: gridSize }; changingDirection = true; } break;
+    case "ArrowLeft": if (!goingRight) { direction = { x: -gridSize, y: 0 }; changingDirection = true; } break;
+    case "ArrowRight": if (!goingLeft) { direction = { x: gridSize, y: 0 }; changingDirection = true; } break;
+  }
+});
+
+updateResetLabel();
+resetGame();
+</script>
+</body>
+</html>
