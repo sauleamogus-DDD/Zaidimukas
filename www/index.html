@@ -75,6 +75,15 @@
 const canvas = document.getElementById("game");
 const ctx = canvas.getContext("2d");
 const gridSize = 20;
+function triggerHaptic(style = "Light") {
+  try {
+    if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Haptics) {
+      window.Capacitor.Plugins.Haptics.impact({ style });
+    } else if (navigator.vibrate) {
+      navigator.vibrate(20);
+    }
+  } catch (e) {}
+}
 
 let snake, direction, food, goldenFood, greenFood, gameOver, obstacles, ghostObstacles, particles;
 let foodPulse = 0; 
@@ -328,17 +337,20 @@ function update() {
   if (head.x === food.x && head.y === food.y) {
     createParticles(food.x, food.y, "red");
     playSound(400, 'sine', 0.1);
+    triggerHaptic("Light");
     processScore();
     food = randomFood();
   } else if (goldenFood && head.x === goldenFood.x && head.y === goldenFood.y) {
     createParticles(goldenFood.x, goldenFood.y, "gold");
     playSound(800, 'sine', 0.2);
+    triggerHaptic("Medium");
     goldenFood = null; goldenTimer = 0; document.getElementById("timer").textContent = "";
     for(let i = 0; i < 4; i++) snake.push({...snake[snake.length-1]});
     processScore();
   } else if (greenFood && head.x === greenFood.x && head.y === greenFood.y) {
     createParticles(greenFood.x, greenFood.y, "#00ff00");
     playSound(600, 'square', 0.2);
+    triggerHaptic("Heavy");
     greenFood = null;
     greenPowerTimer = 50; 
     processScore();
